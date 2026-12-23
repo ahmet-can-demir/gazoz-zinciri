@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gazoz Zinciri — Stokastik Kamçı Etkisi Simülasyonu</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161A20'/%3E%3Cpath d='M27 10h10v6l5 9v25a4 4 0 0 1-4 4H26a4 4 0 0 1-4-4V25l5-9v-6z' fill='%2322C55E'/%3E%3Crect x='25' y='8' width='14' height='4' rx='1.5' fill='%23F59E0B'/%3E%3Crect x='24' y='30' width='16' height='12' rx='2' fill='%23F4F1EA' opacity='0.92'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+
+    <!-- ÜST HUD BARI -->
+    <header class="top-bar" aria-label="Oyun üst bilgi çubuğu">
+      <div class="top-bar__brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+            <rect x="9.5" y="2" width="9" height="3" rx="1.2" fill="#F59E0B"/>
+            <path d="M11 5h6v3.5l3 5.5v10a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 8 24V14l3-5.5V5z" fill="#22C55E"/>
+            <rect x="9.5" y="15.5" width="9" height="5.5" rx="1" fill="#F4F1EA" fill-opacity="0.92"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <h1 class="brand-title">Gazoz Zinciri</h1>
+          <span class="brand-subtitle">Stokastik Kamçı Etkisi Simülasyonu</span>
+        </div>
+      </div>
+
+      <div class="top-bar__badges" aria-label="Aktif oturum bilgileri">
+        <span id="badge-mode" class="pill pill--mode">Standart Mod</span>
+        <span id="badge-role" class="pill pill--role">Bakkal / Market</span>
+        <span id="badge-player" class="pill pill--player">OYUNCU</span>
+      </div>
+
+      <div class="top-bar__controls">
+        <div class="week-counter" aria-live="polite">
+          <span class="week-counter__label">Hafta</span>
+          <strong id="hud-week" class="week-counter__value tabular-nums">1</strong>
+          <span class="week-counter__total">/ 24</span>
+        </div>
+
+        <button id="btn-sound" class="icon-btn" type="button" aria-label="Sesi aç veya kapat" aria-pressed="false" title="Ses Kapalı (Açmak için tıklayın)">
+          <span id="sound-icon" aria-hidden="true">🔇</span>
+        </button>
+
+        <button id="btn-model" class="ghost-btn" type="button" title="Simülasyon matematiksel modeli">
+          ? Model
+        </button>
+
+        <button id="btn-restart" class="ghost-btn ghost-btn--accent" type="button" title="Giriş ekranına dön ve yeni oyun başlat">
+          Yeniden Başla
+        </button>
+      </div>
+    </header>
+
+    <!-- ORTA 60 FPS CANVAS HARİTA SAHNESİ -->
+    <main class="stage-area" aria-label="Tedarik zinciri harita sahnesi">
+      <div class="canvas-frame">
+        <canvas id="game-canvas" aria-label="4 halkalı yerli gazoz tedarik zinciri animasyon haritası"></canvas>
+
+        <!-- Kör Zincir Durum Rozeti -->
+        <div class="stage-chip stage-chip--blind" title="Kör Zincir Kuralı: Diğer 3 halkanın stoğu 24. haftanın sonuna kadar gizlidir.">
+          <span class="stage-chip__dot" aria-hidden="true"></span>
+          <span>Kör Zincir • Diğer 3 Depo Gizli</span>
+        </div>
+
+        <!-- Geçici Haftalık Olay Bildirimi -->
+        <div id="stage-toast" class="stage-toast" role="status" aria-live="polite" hidden></div>
+      </div>
+    </main>
+
+    <!-- ALT HUD: 6 KPI + KARAR PANELİ + 24 HAFTA İLERLEME -->
+    <section class="hud-bottom" aria-label="Depo göstergeleri ve sipariş kararı">
+      <div class="hud-main-row">
+
+        <!-- 6 KPI KUTUCUĞU -->
+        <div class="kpi-grid" aria-label="Haftalık depo göstergeleri">
+          <article class="kpi-card">
+            <span id="kpi-incoming-label" class="kpi-card__label">Gelen Sipariş</span>
+            <div class="kpi-card__val-row">
+              <strong id="kpi-incoming-order" class="kpi-card__value tabular-nums">10</strong>
+              <span class="kpi-card__unit">kasa</span>
+            </div>
+          </article>
+
+          <article class="kpi-card kpi-card--delivery">
+            <span class="kpi-card__label">Gelen Teslimat</span>
+            <div class="kpi-card__val-row">
+              <strong id="kpi-incoming-delivery" class="kpi-card__value tabular-nums">10</strong>
+              <span class="kpi-card__unit">kasa</span>
+            </div>
+          </article>
+
+          <article class="kpi-card kpi-card--stock">
+            <span class="kpi-card__label">Eldeki Stok</span>
+            <div class="kpi-card__val-row">
+              <strong id="kpi-on-hand" class="kpi-card__value tabular-nums">20</strong>
+              <span class="kpi-card__unit">kasa</span>
+            </div>
+          </article>
+
+          <article id="kpi-card-backlog" class="kpi-card kpi-card--backlog">
+            <span class="kpi-card__label">Bekleyen / Backorder</span>
+            <div class="kpi-card__val-row">
+              <strong id="kpi-backlog" class="kpi-card__value tabular-nums">0</strong>
+              <span class="kpi-card__unit">kasa</span>
+            </div>
+          </article>
+
+          <article class="kpi-card">
+            <span class="kpi-card__label">Giden Sevkiyat</span>
+            <div class="kpi-card__val-row">
+              <strong id="kpi-outgoing" class="kpi-card__value tabular-nums">10</strong>
+              <span class="kpi-card__unit">kasa</span>
+            </div>
+          </article>
+
+          <article class="kpi-card kpi-card--cost">
+            <span class="kpi-card__label">Kümülatif Maliyet</span>
+            <div class="kpi-card__val-row">
+              <strong id="kpi-cost" class="kpi-card__value tabular-nums">0</strong>
+              <span class="kpi-card__unit">TL</span>
+            </div>
+            <span id="kpi-week-cost" class="kpi-card__sub tabular-nums">Bu hafta: +0 TL</span>
+          </article>
+        </div>
+
+        <!-- SİPARİŞ KARAR PANELİ -->
+        <form id="order-form" class="decision-panel" autocomplete="off" novalidate>
+          <div class="decision-panel__head">
+            <label for="input-order" id="order-target-label" class="decision-panel__title">
+              Toptancıya Sipariş
+            </label>
+            <span id="order-hint-text" class="decision-panel__hint">1 hafta bilgi gecikmesi</span>
+          </div>
+
+          <div class="decision-panel__stepper">
+            <button id="btn-dec" class="step-btn" type="button" aria-label="Siparişi 1 kasa azalt">−</button>
+            <input
+              id="input-order"
+              class="order-input tabular-nums"
+              type="number"
+              min="0"
+              max="999"
+              step="1"
+              value="10"
+              inputmode="numeric"
+              aria-label="Haftalık sipariş miktarı (kasa)"
+            >
+            <button id="btn-inc" class="step-btn" type="button" aria-label="Siparişi 1 kasa artır">+</button>
+          </div>
+
+          <div class="decision-panel__shortcuts" aria-label="Hızlı sipariş kısayolları">
+            <button id="btn-quick-last" class="shortcut-btn" type="button">Son Sipariş</button>
+            <button id="btn-quick-demand" class="shortcut-btn" type="button">Gelen Talep Kadar</button>
+            <button id="btn-quick-zero" class="shortcut-btn" type="button">0</button>
+          </div>
+
+          <button id="btn-submit-order" class="submit-btn" type="submit">
+            <span>Siparişi Gönder</span>
+            <kbd class="kbd-tag">Enter</kbd>
+          </button>
+        </form>
+      </div>
+
+      <!-- 24 HAFTALIK İLERLEME ÇUBUĞU -->
+      <div class="week-progress-wrap" aria-label="24 haftalık ilerleme çubuğu">
+        <div id="week-strip" class="week-strip" role="list"></div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: NOSTALJİK ARCADE BAŞLANGIÇ EKRANI                            -->
+  <!-- ===================================================================== -->
+  <div id="modal-start" class="modal-backdrop is-open" role="dialog" aria-modal="true" aria-labelledby="start-modal-title">
+    <div class="modal-card modal-card--start">
+      <div class="start-layout">
+
+        <!-- Sol Kolon: Oyun Kurulumu -->
+        <div class="start-setup">
+          <div class="start-hero">
+            <div class="start-hero__logo" aria-hidden="true">
+              <svg viewBox="0 0 36 36" width="34" height="34" fill="none">
+                <rect x="12" y="2.5" width="12" height="3.8" rx="1.5" fill="#F59E0B"/>
+                <path d="M14 6.5h8v4.8l4.2 7.2v12.5a3 3 0 0 1-3 3H12.8a3 3 0 0 1-3-3V18.5L14 11.3V6.5z" fill="#22C55E"/>
+                <rect x="12" y="19.5" width="12" height="7" rx="1.2" fill="#F4F1EA"/>
+              </svg>
+            </div>
+            <div>
+              <h2 id="start-modal-title" class="start-hero__title">Gazoz Zinciri</h2>
+              <p class="start-hero__subtitle">Stokastik Kamçı Etkisi Simülasyonu • 24 Hafta</p>
+            </div>
+          </div>
+
+          <!-- Oyuncu Adı / Arcade Etiketi -->
+          <div class="form-group">
+            <label for="input-player-name" class="form-label">
+              Oyuncu Adı / Arcade Etiketi <span class="form-label__req">(3–12 karakter)</span>
+            </label>
+            <input
+              id="input-player-name"
+              class="arcade-name-input"
+              type="text"
+              minlength="3"
+              maxlength="12"
+              placeholder="Örn: AHMET"
+              autocomplete="off"
+              spellcheck="false"
+            >
+            <p id="name-error" class="form-error" role="alert" hidden>
+              Lütfen 3 ile 12 karakter arasında bir oyuncu adı girin.
+            </p>
+          </div>
+
+          <!-- Oyun Modu Seçimi -->
+          <div class="form-group">
+            <span class="form-label">Oyun Modu</span>
+            <div class="mode-grid" role="radiogroup" aria-label="Oyun modu seçimi">
+              <button
+                type="button"
+                class="mode-card is-selected"
+                data-mode="standard"
+                role="radio"
+                aria-checked="true"
+              >
+                <span class="mode-card__badge">Klasik</span>
+                <strong class="mode-card__title">Standart Mod</strong>
+                <span class="mode-card__desc">Stokastik Talep • Sabit 2 Hafta Teslimat</span>
+              </button>
+
+              <button
+                type="button"
+                class="mode-card"
+                data-mode="storm"
+                role="radio"
+                aria-checked="false"
+              >
+                <span class="mode-card__badge mode-card__badge--storm">E[L] = 2,00 hf</span>
+                <strong class="mode-card__title">Stokastik Fırtına</strong>
+                <span class="mode-card__desc">Stokastik Talep • 1–3 Hafta Olasılıksal Teslimat</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Rol Seçimi -->
+          <div class="form-group">
+            <span class="form-label">Zincirdeki Rolün</span>
+            <div class="role-grid" role="radiogroup" aria-label="Tedarik zinciri rol seçimi">
+              <button type="button" class="role-chip is-selected" data-role="0" role="radio" aria-checked="true">
+                <span class="role-chip__num">1</span>
+                <span class="role-chip__name">Bakkal / Market</span>
+              </button>
+              <button type="button" class="role-chip" data-role="1" role="radio" aria-checked="false">
+                <span class="role-chip__num">2</span>
+                <span class="role-chip__name">Toptancı</span>
+              </button>
+              <button type="button" class="role-chip" data-role="2" role="radio" aria-checked="false">
+                <span class="role-chip__num">3</span>
+                <span class="role-chip__name">Bölge Dağıtım</span>
+              </button>
+              <button type="button" class="role-chip" data-role="3" role="radio" aria-checked="false">
+                <span class="role-chip__num">4</span>
+                <span class="role-chip__name">Dolum Tesisi</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 3 Maddelik Kısa Kural Özeti -->
+          <ul class="rules-summary">
+            <li><strong>Kör Zincir:</strong> 24 hafta boyunca yalnızca kendi deponu, gelen talebi ve sana gelen kamyonları görürsün.</li>
+            <li><strong>1:2 Maliyet Kuralı:</strong> Elde tutulan her kasa <code>10 TL</code>, karşılanamayan her bekleyen sipariş <code>20 TL/hafta</code> yazar.</li>
+            <li><strong>Adil Puanlama:</strong> Aynı piyasa şoklarını oynayan Referans Bota karşı sağladığın <strong>Zincir Tasarrufu (%)</strong> skoru belirler.</li>
+          </ul>
+
+          <button id="btn-start-game" class="primary-cta" type="button">
+            Oyuna Başla
+          </button>
+        </div>
+
+        <!-- Sağ Kolon: Liderlik Tablosu Önizleme -->
+        <aside class="start-leaderboard" aria-label="Liderlik tablosu önizlemesi">
+          <div class="lb-head">
+            <div>
+              <h3 class="lb-title">Liderlik Tablosu</h3>
+              <span id="start-lb-source" class="lb-source-tag">Yerel Sıralama</span>
+            </div>
+            <div class="lb-tabs" role="tablist" aria-label="Skor tablosu modu">
+              <button type="button" class="lb-tab is-active" data-start-lb-mode="standard" role="tab" aria-selected="true">Standart</button>
+              <button type="button" class="lb-tab" data-start-lb-mode="storm" role="tab" aria-selected="false">Fırtına</button>
+            </div>
+          </div>
+
+          <div class="lb-table-wrap">
+            <table class="lb-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Oyuncu</th>
+                  <th>Rol</th>
+                  <th class="text-right">Tasarruf</th>
+                </tr>
+              </thead>
+              <tbody id="start-lb-tbody"></tbody>
+            </table>
+          </div>
+        </aside>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: 24. HAFTA FİNAL RAPORU & ARCADE LİDERLİK TABLOSU             -->
+  <!-- ===================================================================== -->
+  <div id="modal-final" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="final-modal-title" hidden>
+    <div class="modal-card modal-card--final">
+
+      <div class="final-header">
+        <div class="final-badge">
+          <span id="final-medal-icon" class="final-badge__icon" aria-hidden="true">🏆</span>
+          <div>
+            <h2 id="final-modal-title" class="final-badge__title">24 Hafta Tamamlandı!</h2>
+            <p id="final-badge-sub" class="final-badge__sub">Zincir performansı hesaplandı.</p>
+          </div>
+        </div>
+        <div class="final-meta">
+          <span id="final-mode-pill" class="pill pill--mode">Standart Mod</span>
+          <span id="final-seed-pill" class="pill pill--seed tabular-nums">Seed #000000</span>
+        </div>
+      </div>
+
+      <!-- Resmi Skor Kartları -->
+      <div class="final-score-grid">
+        <article class="score-hero-card">
+          <span class="score-hero-card__label">Referans Bota Göre Zincir Tasarrufu</span>
+          <strong id="final-savings-pct" class="score-hero-card__value tabular-nums">+0,0%</strong>
+          <span id="final-savings-verdict" class="score-hero-card__verdict">Resmi Skor</span>
+        </article>
+
+        <article class="score-stat-card">
+          <span class="score-stat-card__label">Oyuncu Zincir Maliyeti</span>
+          <strong id="final-player-chain-cost" class="score-stat-card__value tabular-nums">0 TL</strong>
+          <span class="score-stat-card__sub">4 halka toplamı</span>
+        </article>
+
+        <article class="score-stat-card">
+          <span class="score-stat-card__label">Referans Bot Zincir Maliyeti</span>
+          <strong id="final-ref-chain-cost" class="score-stat-card__value tabular-nums">0 TL</strong>
+          <span class="score-stat-card__sub">CRN Gölge Kıyaslama</span>
+        </article>
+
+        <article class="score-stat-card">
+          <span class="score-stat-card__label">Kendi Depo Maliyetin</span>
+          <strong id="final-player-own-cost" class="score-stat-card__value tabular-nums">0 TL</strong>
+          <span id="final-player-role-note" class="score-stat-card__sub">Bakkal / Market</span>
+        </article>
+      </div>
+
+      <!-- Gizli Talep Rejimi İfşası -->
+      <div id="final-regime-banner" class="regime-banner">
+        <span class="regime-banner__tag">GİZLİ PİYASA İFŞASI</span>
+        <strong id="final-regime-name" class="regime-banner__name">Yaz Festivali Patlaması</strong>
+        <p id="final-regime-desc" class="regime-banner__desc"></p>
+      </div>
+
+      <!-- 4 Halkalı Kamçı Etkisi Grafiği + Arcade Liderlik Tablosu -->
+      <div class="final-body-grid">
+
+        <!-- Kamçı Etkisi Grafiği -->
+        <section class="final-panel" aria-label="4 halkalı kamçı etkisi grafiği">
+          <div class="final-panel__head">
+            <h3 class="final-panel__title">4 Halkalı Kamçı Etkisi (1–24. Haftalar)</h3>
+            <div class="chart-legend" aria-label="Grafik renk açıklaması">
+              <span class="legend-item"><i class="legend-line legend-line--demand"></i>Müşteri Talebi</span>
+              <span class="legend-item"><i class="legend-dot" style="background:#22C55E"></i>Bakkal</span>
+              <span class="legend-item"><i class="legend-dot" style="background:#38BDF8"></i>Toptancı</span>
+              <span class="legend-item"><i class="legend-dot" style="background:#F59E0B"></i>Dağıtım</span>
+              <span class="legend-item"><i class="legend-dot" style="background:#F43F5E"></i>Dolum</span>
+            </div>
+          </div>
+
+          <div class="chart-box">
+            <canvas id="bullwhip-chart" aria-label="Haftalık müşteri talebi ve 4 halka sipariş eğrileri grafiği"></canvas>
+          </div>
+
+          <!-- Kamçı Katsayıları ve Halka Maliyet Özeti -->
+          <div id="final-bullwhip-ratios" class="bullwhip-strip" aria-label="Halkalara göre kamçı katsayıları"></div>
+        </section>
+
+        <!-- Final Liderlik Tablosu -->
+        <section class="final-panel" aria-label="Arcade liderlik tablosu">
+          <div class="lb-head">
+            <div>
+              <h3 class="final-panel__title">Arcade Liderlik Tablosu</h3>
+              <span id="final-lb-source" class="lb-source-tag">Yerel Sıralama</span>
+            </div>
+            <div class="lb-tabs" role="tablist" aria-label="Final skor tablosu modu">
+              <button type="button" class="lb-tab is-active" data-final-lb-mode="standard" role="tab" aria-selected="true">Standart</button>
+              <button type="button" class="lb-tab" data-final-lb-mode="storm" role="tab" aria-selected="false">Fırtına</button>
+            </div>
+          </div>
+
+          <div class="lb-table-wrap lb-table-wrap--final">
+            <table class="lb-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Oyuncu</th>
+                  <th>Rol</th>
+                  <th class="text-right">Tasarruf</th>
+                </tr>
+              </thead>
+              <tbody id="final-lb-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Final Aksiyon Butonları -->
+      <div class="final-actions">
+        <button id="btn-replay-same-seed" class="ghost-btn" type="button">Aynı Piyasayı Tekrar Dene</button>
+        <button id="btn-back-to-menu" class="ghost-btn" type="button">Giriş Ekranına Dön</button>
+        <button id="btn-replay-new" class="primary-cta primary-cta--inline" type="button">Yeni Piyasa ile Oyna</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: MATEMATİKSEL MODEL VE KURALLAR (? MODEL)                     -->
+  <!-- ===================================================================== -->
+  <div id="modal-model" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="model-modal-title" hidden>
+    <div class="modal-card modal-card--model">
+      <div class="model-head">
+        <div>
+          <h2 id="model-modal-title" class="model-title">Simülasyon Modeli ve Matematiksel Altyapı</h2>
+          <p class="model-subtitle">MIT Beer Distribution Game uyarlaması • Ortak Rastgele Sayılar (CRN)</p>
+        </div>
+        <button id="btn-close-model" class="icon-btn" type="button" aria-label="Model penceresini kapat">✕</button>
+      </div>
+
+      <div class="model-content">
+        <section class="model-block">
+          <h3>1. Zincir Yapısı ve Gecikmeler</h3>
+          <p>
+            Sipariş bilgisinin bir üst halkaya ulaşması tüm modlarda <strong>1 hafta</strong> sürer.
+            Fiziksel sevkiyat (Dolum Tesisi için üretim süresi) seçilen moda göre değişir, ancak iki modun da
+            teorik teslimat ortalaması tam <strong>E[L] = 2,00 hafta</strong>dır:
+          </p>
+          <ul>
+            <li><strong>Standart Mod:</strong> Sabit <code>2 hafta</code> teslimat süresi.</li>
+            <li><strong>Stokastik Fırtına:</strong> Her sevkiyat için bağımsız olarak <code>%20 → 1 hafta</code>, <code>%60 → 2 hafta</code>, <code>%20 → 3 hafta</code> (standart sapma <code>0,63 hafta</code>).</li>
+          </ul>
+        </section>
+
+        <section class="model-block">
+          <h3>2. Haftalık Adım Sırası ve 1:2 Maliyet Kuralı</h3>
+          <ol>
+            <li><strong>Teslimatlar Varır:</strong> Varış haftası gelen tüm gazoz kasaları stoğa eklenir.</li>
+            <li><strong>Gelen Sipariş:</strong> Bakkal dış müşteri talebini, üst halkalar bir alt halkanın önceki hafta siparişini alır.</li>
+            <li><strong>Karşılama ve Sevkiyat:</strong> Mevcut stoktan önce gelen sipariş + bekleyen sipariş karşılanır; eksik kalan miktar yeni bekleyen siparişe (backorder) yazılır.</li>
+            <li><strong>Maliyet Hesabı:</strong> Hafta sonu her elde kalan kasa <code>10 TL</code>, her bekleyen sipariş kasası <code>20 TL</code> maliyet oluşturur.</li>
+            <li><strong>Sipariş Kararı:</strong> Oyuncu ve diğer 3 bot bir üst halkaya yeni sipariş verir.</li>
+          </ol>
+        </section>
+
+        <section class="model-block">
+          <h3>3. Sterman (1989) Botu ve CRN Gölge Kıyaslama</h3>
+          <p>
+            Diğer 3 halkayı yöneten botlar, insan karar alma psikolojisini yansıtan <strong>Çapalama-Uyarlama</strong> kuralını kullanır:
+            üstel talep tahmini <code>θ = 0,25</code>, hedef stok <code>20 kasa</code>, stok açığı düzeltmesi <code>α = 0,30</code> ve
+            yoldaki kamyonları eksik dikkate alma katsayısı <code>β = 0,35</code>.
+          </p>
+          <p>
+            24. hafta sonunda motor, birebir aynı talep dizisi <code>D[1..24]</code> ve teslimat matrisi <code>L[r][1..24]</code> ile
+            senin rolünü de Referans Bota oynatır. <strong>Zincir Tasarrufu (%)</strong> bu gölge kıyaslamaya göre hesaplanır;
+            <strong>Kamçı Katsayısı</strong> ise <code>Var(Sipariş) / Var(Müşteri Talebi)</code> oranıdır.
+          </p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Klasik Yerel Script Yüklemesi (file:// uyumlu, ES Modules yok) -->
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
